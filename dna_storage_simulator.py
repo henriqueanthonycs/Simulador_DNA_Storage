@@ -503,3 +503,1307 @@ melhores = df_estimativas.sort_values(
 ).groupby("Arquivo").head(1)
 
 display(melhores.round(2))
+
+resultados_adaptativos = []
+
+for nome_teste, dados_teste in arquivos_teste.items():
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    melhor = melhores[melhores["Arquivo"] == nome_teste].iloc[0]
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    indices = np.array([
+        bases.index(mapa[f"{i:02b}"])
+        for i in range(4)
+    ])
+
+    for semente in range(200, 300):
+
+        rng = np.random.default_rng(semente)
+
+        sinais = medias[indices[simbolos]] + rng.normal(
+            0, ruido, len(simbolos)
+        )
+
+        identificados = np.searchsorted(limites, sinais)
+        recuperados = np.argsort(indices)[identificados]
+
+        pares_lidos = np.column_stack((
+            recuperados // 2,
+            recuperados % 2
+        ))
+
+        resultados_adaptativos.append({
+            "Arquivo": nome_teste,
+            "Semente": semente,
+            "BER": np.mean(pares != pares_lidos) * 100
+        })
+
+df_adaptativo = pd.DataFrame(resultados_adaptativos)
+
+display(df_adaptativo)
+
+resumo_adaptativo = df_adaptativo.groupby("Arquivo")["BER"].agg(
+    ["mean", "std"]
+)
+
+resumo_adaptativo.columns = ["BER Simulada (%)", "Desvio Padrão"]
+
+validacao = melhores.set_index("Arquivo").join(resumo_adaptativo)
+
+validacao["Diferença (p.p.)"] = (
+    validacao["BER Simulada (%)"] - validacao["BER Estimada (%)"]
+).abs()
+
+display(validacao.round(2))
+
+resultados_multileitura = []
+
+for nome_teste, dados_teste in arquivos_teste.items():
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    melhor = melhores[melhores["Arquivo"] == nome_teste].iloc[0]
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    indices = np.array([
+        bases.index(mapa[f"{i:02b}"])
+        for i in range(4)
+    ])
+
+    for leituras in [1, 5, 10, 50, 100]:
+
+        ruido_efetivo = ruido / np.sqrt(leituras)
+
+        for semente in range(300, 400):
+
+            rng = np.random.default_rng(semente)
+
+            sinais = medias[indices[simbolos]] + rng.normal(
+                0, ruido_efetivo, len(simbolos)
+            )
+
+            identificados = np.searchsorted(limites, sinais)
+            recuperados = np.argsort(indices)[identificados]
+
+            pares_lidos = np.column_stack((
+                recuperados // 2,
+                recuperados % 2
+            ))
+
+            resultados_multileitura.append({
+                "Arquivo": nome_teste,
+                "Leituras": leituras,
+                "Semente": semente,
+                "BER": np.mean(pares != pares_lidos) * 100
+            })
+
+df_multileitura = pd.DataFrame(resultados_multileitura)
+
+display(df_multileitura)
+
+resumo_leituras = df_multileitura.groupby(
+    ["Arquivo", "Leituras"]
+)["BER"].mean().unstack()
+
+display(resumo_leituras.round(2))
+
+import matplotlib.pyplot as plt
+resumo_leituras.T.plot(
+    marker="o",
+    figsize=(10, 5),
+    logx=True,
+    grid=True
+)
+
+plt.xlabel("Quantidade de leituras")
+plt.ylabel("BER (%)")
+plt.title("Influência das múltiplas leituras na BER")
+plt.show()
+
+resultados_recuperacao = []
+
+for nome_teste, dados_teste in arquivos_teste.items():
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    melhor = melhores[melhores["Arquivo"] == nome_teste].iloc[0]
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    indices = np.array([
+        bases.index(mapa[f"{i:02b}"])
+        for i in range(4)
+    ])
+
+    for leituras in [250, 500, 1000, 2500, 5000]:
+
+        ruido_efetivo = ruido / np.sqrt(leituras)
+
+        for semente in range(400, 500):
+
+            rng = np.random.default_rng(semente)
+
+            sinais = medias[indices[simbolos]] + rng.normal(
+                0, ruido_efetivo, len(simbolos)
+            )
+
+            identificados = np.searchsorted(limites, sinais)
+            recuperados = np.argsort(indices)[identificados]
+
+            pares_lidos = np.column_stack((
+                recuperados // 2,
+                recuperados % 2
+            ))
+
+            erros_bits = np.count_nonzero(pares != pares_lidos)
+
+            resultados_recuperacao.append({
+                "Arquivo": nome_teste,
+                "Leituras": leituras,
+                "Semente": semente,
+                "Erros": erros_bits,
+                "BER": erros_bits / len(bits) * 100,
+                "Recuperado": erros_bits == 0,
+                "Leituras totais": leituras * len(simbolos)
+            })
+
+df_recuperacao = pd.DataFrame(resultados_recuperacao)
+
+display(df_recuperacao)
+
+resumo_recuperacao = df_recuperacao.groupby(
+    ["Arquivo", "Leituras"]
+).agg(
+    BER_Media=("BER", "mean"),
+    Erros_Medios=("Erros", "mean"),
+    Recuperacao=("Recuperado", "mean")
+)
+
+resumo_recuperacao["Recuperacao"] *= 100
+
+display(resumo_recuperacao.round(4))
+
+import hashlib
+from pathlib import Path
+
+pasta = Path("arquivos_recuperados")
+pasta.mkdir(exist_ok=True)
+
+rng = np.random.default_rng(500)
+resultados_integridade = []
+leituras = 5000
+
+for nome_teste, dados_teste in arquivos_teste.items():
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    melhor = melhores[melhores["Arquivo"] == nome_teste].iloc[0]
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    indices = np.array([
+        bases.index(mapa[f"{i:02b}"])
+        for i in range(4)
+    ])
+
+    sinais = medias[indices[simbolos]] + rng.normal(
+        0, ruido / np.sqrt(leituras), len(simbolos)
+    )
+
+    identificados = np.searchsorted(limites, sinais)
+    recuperados = np.argsort(indices)[identificados]
+
+    pares_lidos = np.column_stack((
+        recuperados // 2,
+        recuperados % 2
+    ))
+
+    dados_lidos = np.packbits(pares_lidos.flatten()).tobytes()
+
+    caminho = pasta / Path(nome_teste).name
+    caminho.write_bytes(dados_lidos)
+
+    hash_original = hashlib.sha256(dados_teste).hexdigest()
+    hash_recuperado = hashlib.sha256(dados_lidos).hexdigest()
+
+    resultados_integridade.append({
+        "Arquivo": nome_teste,
+        "SHA-256 Original": hash_original,
+        "SHA-256 Recuperado": hash_recuperado,
+        "Íntegro": dados_teste == dados_lidos
+    })
+
+df_integridade = pd.DataFrame(resultados_integridade)
+
+display(df_integridade)
+
+from statistics import NormalDist
+
+def leitura_adaptativa(correntes_reais, semente):
+
+    etapas = [1, 5, 10, 50, 100, 250, 500, 1000, 2500, 5000]
+    quantidade = len(correntes_reais)
+
+    rng = np.random.default_rng(semente)
+
+    z = NormalDist().inv_cdf(
+        1 - 0.01 / (2 * quantidade * len(etapas))
+    )
+
+    acumulado = np.zeros(quantidade)
+    identificados = np.full(quantidade, -1, dtype=int)
+    leituras_usadas = np.zeros(quantidade, dtype=int)
+
+    anterior = 0
+
+    for total in etapas:
+
+        ativos = np.flatnonzero(identificados == -1)
+
+        if len(ativos) == 0:
+            break
+
+        novas = total - anterior
+
+        acumulado[ativos] += (
+            correntes_reais[ativos] * novas
+            + rng.normal(0, ruido * np.sqrt(novas), len(ativos))
+        )
+
+        leituras_usadas[ativos] = total
+
+        media = acumulado[ativos] / total
+        margem = z * ruido / np.sqrt(total)
+
+        inicio = np.searchsorted(
+            medias, media - margem, side="left"
+        )
+
+        fim = np.searchsorted(
+            medias, media + margem, side="right"
+        )
+
+        confiaveis = (fim - inicio) == 1
+
+        identificados[ativos[confiaveis]] = inicio[confiaveis]
+
+        anterior = total
+
+    return identificados, leituras_usadas
+
+resultados_custo = []
+
+for i, (nome_teste, dados_teste) in enumerate(arquivos_teste.items()):
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    melhor = melhores[melhores["Arquivo"] == nome_teste].iloc[0]
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    indices = np.array([
+        bases.index(mapa[f"{j:02b}"])
+        for j in range(4)
+    ])
+
+    identificados, leituras_usadas = leitura_adaptativa(
+        medias[indices[simbolos]], 600 + i
+    )
+
+    inconclusivos = np.count_nonzero(identificados == -1)
+
+    integro = False
+
+    if inconclusivos == 0:
+        recuperados = np.argsort(indices)[identificados]
+
+        pares_lidos = np.column_stack((
+            recuperados // 2,
+            recuperados % 2
+        ))
+
+        dados_lidos = np.packbits(pares_lidos.flatten()).tobytes()
+        integro = dados_teste == dados_lidos
+
+    custo_fixo = len(simbolos) * 5000
+    custo_adaptativo = leituras_usadas.sum()
+
+    resultados_custo.append({
+        "Arquivo": nome_teste,
+        "Leituras Médias": leituras_usadas.mean(),
+        "Custo Fixo": custo_fixo,
+        "Custo Adaptativo": custo_adaptativo,
+        "Economia (%)": (1 - custo_adaptativo / custo_fixo) * 100,
+        "Inconclusivos": inconclusivos,
+        "Íntegro": integro
+    })
+
+df_custo = pd.DataFrame(resultados_custo)
+
+display(df_custo.round(2))
+
+validacao_custo = []
+
+for i, (nome_teste, dados_teste) in enumerate(arquivos_teste.items()):
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    melhor = melhores[melhores["Arquivo"] == nome_teste].iloc[0]
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    indices = np.array([
+        bases.index(mapa[f"{j:02b}"])
+        for j in range(4)
+    ])
+
+    originais = indices[simbolos]
+
+    for semente in range(1000 + i * 100, 1100 + i * 100):
+
+        identificados, leituras_usadas = leitura_adaptativa(
+            medias[originais], semente
+        )
+
+        validacao_custo.append({
+            "Arquivo": nome_teste,
+            "Semente": semente,
+            "Leituras Médias": leituras_usadas.mean(),
+            "Economia (%)": (1 - leituras_usadas.mean() / 5000) * 100,
+            "Inconclusivos": np.count_nonzero(identificados == -1),
+            "Íntegro": np.array_equal(originais, identificados)
+        })
+
+df_validacao_custo = pd.DataFrame(validacao_custo)
+
+display(df_validacao_custo)
+
+resumo_custo = df_validacao_custo.groupby("Arquivo").agg(
+    Leituras_Medias=("Leituras Médias", "mean"),
+    Desvio_Padrao=("Leituras Médias", "std"),
+    Economia_Media=("Economia (%)", "mean"),
+    Inconclusivos=("Inconclusivos", "sum"),
+    Recuperacao_Integral=("Íntegro", "mean")
+)
+
+resumo_custo["Recuperacao_Integral"] *= 100
+
+display(resumo_custo.round(2))
+
+fixas = resumo_recuperacao.reset_index()
+
+fixas = fixas[fixas["Recuperacao"] == 100]
+
+menor_custo_fixo = fixas.groupby("Arquivo")["Leituras"].min()
+
+comparacao_final = resumo_custo.join(
+    menor_custo_fixo.rename("Leituras_Fixas")
+)
+
+comparacao_final["Economia_Real (%)"] = (
+    1 - comparacao_final["Leituras_Medias"]
+    / comparacao_final["Leituras_Fixas"]
+) * 100
+
+display(comparacao_final.round(2))
+
+custos_base = []
+
+for i, (nome_teste, dados_teste) in enumerate(arquivos_teste.items()):
+
+    quantidade = len(dados_teste) * 4
+    calibracao = np.arange(quantidade) % 4
+
+    for semente in range(2000 + i * 20, 2020 + i * 20):
+
+        identificados, leituras_usadas = leitura_adaptativa(
+            medias[calibracao], semente
+        )
+
+        for j, base in enumerate(bases):
+
+            custos_base.append({
+                "Arquivo": nome_teste,
+                "Base": base,
+                "Leituras": leituras_usadas[calibracao == j].mean()
+            })
+
+df_custos_base = pd.DataFrame(custos_base)
+
+custo_por_base = df_custos_base.groupby(
+    ["Arquivo", "Base"]
+)["Leituras"].mean().unstack()
+
+display(custo_por_base.round(2))
+
+estimativas_custo = []
+
+for nome_teste, frequencia in df_frequencias.iterrows():
+
+    for indice, mapa in enumerate(mapas):
+
+        custo_estimado = sum(
+            frequencia[par] / 100
+            * custo_por_base.loc[nome_teste, base]
+            for par, base in mapa.items()
+        )
+
+        estimativas_custo.append({
+            "Arquivo": nome_teste,
+            "Estratégia": indice,
+            **mapa,
+            "Leituras Estimadas": custo_estimado
+        })
+
+df_estimativas_custo = pd.DataFrame(estimativas_custo)
+
+melhores_custo = df_estimativas_custo.sort_values(
+    "Leituras Estimadas"
+).groupby("Arquivo").head(1)
+
+display(melhores_custo.round(2))
+
+resultados_duplos = []
+
+for i, (nome_teste, dados_teste) in enumerate(arquivos_teste.items()):
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    selecoes = {
+        "Otimização BER": melhores,
+        "Otimização Custo": melhores_custo
+    }
+
+    for metodo, tabela in selecoes.items():
+
+        melhor = tabela[tabela["Arquivo"] == nome_teste].iloc[0]
+        mapa = mapas[int(melhor["Estratégia"])]
+
+        indices = np.array([
+            bases.index(mapa[f"{j:02b}"])
+            for j in range(4)
+        ])
+
+        originais = indices[simbolos]
+
+        for semente in range(3000 + i * 100, 3100 + i * 100):
+
+            identificados, leituras_usadas = leitura_adaptativa(
+                medias[originais], semente
+            )
+
+            resultados_duplos.append({
+                "Arquivo": nome_teste,
+                "Método": metodo,
+                "Semente": semente,
+                "Leituras Médias": leituras_usadas.mean(),
+                "Íntegro": np.array_equal(originais, identificados)
+            })
+
+df_comparacao_dupla = pd.DataFrame(resultados_duplos)
+
+display(df_comparacao_dupla)
+
+comparacao_metodos = df_comparacao_dupla.groupby(
+    ["Arquivo", "Método"]
+).agg(
+    Leituras_Medias=("Leituras Médias", "mean"),
+    Desvio_Padrao=("Leituras Médias", "std"),
+    Recuperacao=("Íntegro", "mean")
+)
+
+comparacao_metodos["Recuperacao"] *= 100
+
+display(comparacao_metodos.round(2))
+
+falhas = df_comparacao_dupla[
+    df_comparacao_dupla["Íntegro"] == False
+]
+
+display(falhas)
+
+diagnostico = []
+
+for _, falha in falhas.iterrows():
+
+    nome_teste = falha["Arquivo"]
+    dados_teste = arquivos_teste[nome_teste]
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    tabela = (
+        melhores if falha["Método"] == "Otimização BER"
+        else melhores_custo
+    )
+
+    melhor = tabela[tabela["Arquivo"] == nome_teste].iloc[0]
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    indices = np.array([
+        bases.index(mapa[f"{j:02b}"])
+        for j in range(4)
+    ])
+
+    originais = indices[simbolos]
+
+    identificados, leituras_usadas = leitura_adaptativa(
+        medias[originais], int(falha["Semente"])
+    )
+
+    for posicao in np.flatnonzero(originais != identificados):
+
+        diagnostico.append({
+            "Método": falha["Método"],
+            "Posição": posicao,
+            "Base Original": bases[originais[posicao]],
+            "Base Identificada": (
+                bases[identificados[posicao]]
+                if identificados[posicao] != -1
+                else "Inconclusiva"
+            ),
+            "Leituras": leituras_usadas[posicao]
+        })
+
+display(pd.DataFrame(diagnostico))
+
+def leitura_adaptativa_v2(correntes_reais, semente):
+
+    etapas = [1, 5, 10, 50, 100, 250, 500, 1000, 2500, 5000]
+    quantidade = len(correntes_reais)
+
+    rng = np.random.default_rng(semente)
+
+    z = NormalDist().inv_cdf(
+        1 - 0.01 / (2 * quantidade * len(etapas))
+    )
+
+    acumulado = np.zeros(quantidade)
+    identificados = np.full(quantidade, -1, dtype=int)
+    leituras_usadas = np.zeros(quantidade, dtype=int)
+
+    anterior = 0
+
+    for total in etapas:
+
+        ativos = np.flatnonzero(identificados == -1)
+
+        if len(ativos) == 0:
+            break
+
+        novas = total - anterior
+
+        acumulado[ativos] += (
+            correntes_reais[ativos] * novas
+            + rng.normal(0, ruido * np.sqrt(novas), len(ativos))
+        )
+
+        leituras_usadas[ativos] = total
+
+        media = acumulado[ativos] / total
+        margem = z * ruido / np.sqrt(total)
+
+        inicio = np.searchsorted(medias, media - margem, side="left")
+        fim = np.searchsorted(medias, media + margem, side="right")
+
+        confiaveis = ((fim - inicio) == 1) & (total >= 5)
+
+        identificados[ativos[confiaveis]] = inicio[confiaveis]
+
+        anterior = total
+
+    return identificados, leituras_usadas
+
+resultados_v2 = []
+
+for _, falha in falhas.iterrows():
+
+    nome_teste = falha["Arquivo"]
+    dados_teste = arquivos_teste[nome_teste]
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    tabela = (
+        melhores if falha["Método"] == "Otimização BER"
+        else melhores_custo
+    )
+
+    mapa = mapas[int(
+        tabela[tabela["Arquivo"] == nome_teste].iloc[0]["Estratégia"]
+    )]
+
+    indices = np.array([
+        bases.index(mapa[f"{j:02b}"])
+        for j in range(4)
+    ])
+
+    originais = indices[simbolos]
+
+    identificados, leituras_usadas = leitura_adaptativa_v2(
+        medias[originais], int(falha["Semente"])
+    )
+
+    resultados_v2.append({
+        "Método": falha["Método"],
+        "Semente": falha["Semente"],
+        "Leituras Médias": leituras_usadas.mean(),
+        "Inconclusivos": np.count_nonzero(identificados == -1),
+        "Íntegro": np.array_equal(originais, identificados)
+    })
+
+display(pd.DataFrame(resultados_v2).round(2))
+
+validacao_versoes = []
+
+for i, (nome_teste, dados_teste) in enumerate(arquivos_teste.items()):
+
+    bits = np.unpackbits(np.frombuffer(dados_teste, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    melhor = melhores_custo[
+        melhores_custo["Arquivo"] == nome_teste
+    ].iloc[0]
+
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    indices = np.array([
+        bases.index(mapa[f"{j:02b}"])
+        for j in range(4)
+    ])
+
+    originais = indices[simbolos]
+
+    versoes = {
+        "V1": leitura_adaptativa,
+        "V2": leitura_adaptativa_v2
+    }
+
+    for versao, funcao in versoes.items():
+
+        for semente in range(4000 + i * 100, 4100 + i * 100):
+
+            identificados, leituras_usadas = funcao(
+                medias[originais], semente
+            )
+
+            validacao_versoes.append({
+                "Arquivo": nome_teste,
+                "Versão": versao,
+                "Semente": semente,
+                "Leituras Médias": leituras_usadas.mean(),
+                "Erros": np.count_nonzero(
+                    (identificados != originais) & (identificados != -1)
+                ),
+                "Inconclusivos": np.count_nonzero(identificados == -1),
+                "Íntegro": np.array_equal(originais, identificados)
+            })
+
+df_validacao_versoes = pd.DataFrame(validacao_versoes)
+
+display(df_validacao_versoes)
+
+resumo_versoes = df_validacao_versoes.groupby(
+    ["Arquivo", "Versão"]
+).agg(
+    Leituras_Medias=("Leituras Médias", "mean"),
+    Desvio_Padrao=("Leituras Médias", "std"),
+    Erros_Totais=("Erros", "sum"),
+    Inconclusivos=("Inconclusivos", "sum"),
+    Recuperacao=("Íntegro", "mean")
+)
+
+resumo_versoes["Recuperacao"] *= 100
+
+display(resumo_versoes.round(2))
+
+tamanho_bloco = 1024
+
+blocos_arquivos = {}
+metadados_blocos = []
+
+for nome_teste, dados_teste in arquivos_teste.items():
+
+    blocos = [
+        dados_teste[i:i+tamanho_bloco]
+        for i in range(0, len(dados_teste), tamanho_bloco)
+    ]
+
+    blocos_arquivos[nome_teste] = blocos
+
+    for indice, bloco in enumerate(blocos):
+
+        metadados_blocos.append({
+            "Arquivo": nome_teste,
+            "Bloco": indice,
+            "Tamanho": len(bloco),
+            "SHA-256": hashlib.sha256(bloco).hexdigest()
+        })
+
+df_blocos = pd.DataFrame(metadados_blocos)
+
+display(df_blocos)
+
+def ler_bloco(bloco, mapa, semente):
+
+    bits = np.unpackbits(np.frombuffer(bloco, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    indices = np.array([
+        bases.index(mapa[f"{j:02b}"])
+        for j in range(4)
+    ])
+
+    identificados, leituras_usadas = leitura_adaptativa(
+        medias[indices[simbolos]], semente
+    )
+
+    custo = leituras_usadas.sum()
+
+    if np.any(identificados == -1):
+        return None, custo
+
+    recuperados = np.argsort(indices)[identificados]
+
+    pares_lidos = np.column_stack((
+        recuperados // 2,
+        recuperados % 2
+    ))
+
+    dados_lidos = np.packbits(pares_lidos.flatten()).tobytes()
+
+    return dados_lidos, custo
+
+def recuperar_bloco(bloco, mapa, hash_esperado, semente,
+                    max_tentativas=3):
+
+    custo_total = 0
+
+    sementes = np.random.SeedSequence(semente).spawn(max_tentativas)
+
+    for tentativa, nova_semente in enumerate(sementes, start=1):
+
+        dados_lidos, custo = ler_bloco(
+            bloco, mapa, nova_semente
+        )
+
+        custo_total += custo
+
+        if dados_lidos is not None:
+
+            hash_lido = hashlib.sha256(dados_lidos).hexdigest()
+
+            if hash_lido == hash_esperado:
+                return dados_lidos, custo_total, tentativa
+
+    return None, custo_total, max_tentativas
+
+resultados_blocos = []
+
+pasta_blocos = Path("recuperados_por_blocos")
+pasta_blocos.mkdir(exist_ok=True)
+
+hashes = df_blocos.set_index(["Arquivo", "Bloco"])["SHA-256"]
+
+for i, (nome_teste, blocos) in enumerate(blocos_arquivos.items()):
+
+    melhor = melhores_custo[
+        melhores_custo["Arquivo"] == nome_teste
+    ].iloc[0]
+
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    partes_recuperadas = []
+    custo_total = 0
+    repeticoes = 0
+    falhas_blocos = 0
+
+    for indice, bloco in enumerate(blocos):
+
+        dados_lidos, custo, tentativas = recuperar_bloco(
+            bloco, mapa, hashes.loc[(nome_teste, indice)],
+            [5000, i, indice]
+        )
+
+        custo_total += custo
+        repeticoes += tentativas - 1
+
+        if dados_lidos is None:
+            falhas_blocos += 1
+        else:
+            partes_recuperadas.append(dados_lidos)
+
+    integro = False
+
+    if falhas_blocos == 0:
+
+        arquivo_recuperado = b"".join(partes_recuperadas)
+
+        caminho = pasta_blocos / Path(nome_teste).name
+        caminho.write_bytes(arquivo_recuperado)
+
+        integro = arquivo_recuperado == arquivos_teste[nome_teste]
+
+    resultados_blocos.append({
+        "Arquivo": nome_teste,
+        "Blocos": len(blocos),
+        "Repetições": repeticoes,
+        "Blocos Não Recuperados": falhas_blocos,
+        "Custo Total": custo_total,
+        "Íntegro": integro
+    })
+
+df_recuperacao_blocos = pd.DataFrame(resultados_blocos)
+
+display(df_recuperacao_blocos)
+
+validacao_blocos = []
+
+for i, (nome_teste, blocos) in enumerate(blocos_arquivos.items()):
+
+    melhor = melhores_custo[
+        melhores_custo["Arquivo"] == nome_teste
+    ].iloc[0]
+
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    for semente in range(6000, 6100):
+
+        partes = []
+        custo_total = 0
+        repeticoes = 0
+        falhas_blocos = 0
+
+        for indice, bloco in enumerate(blocos):
+
+            dados_lidos, custo, tentativas = recuperar_bloco(
+                bloco, mapa, hashes.loc[(nome_teste, indice)],
+                [semente, i, indice]
+            )
+
+            custo_total += custo
+            repeticoes += tentativas - 1
+
+            if dados_lidos is None:
+                falhas_blocos += 1
+            else:
+                partes.append(dados_lidos)
+
+        integro = (
+            falhas_blocos == 0
+            and b"".join(partes) == arquivos_teste[nome_teste]
+        )
+
+        validacao_blocos.append({
+            "Arquivo": nome_teste,
+            "Semente": semente,
+            "Leituras Médias": custo_total / (len(arquivos_teste[nome_teste]) * 4),
+            "Repetições": repeticoes,
+            "Falhas": falhas_blocos,
+            "Íntegro": integro
+        })
+
+df_validacao_blocos = pd.DataFrame(validacao_blocos)
+
+display(df_validacao_blocos)
+
+resumo_blocos = df_validacao_blocos.groupby("Arquivo").agg(
+    Leituras_Medias=("Leituras Médias", "mean"),
+    Desvio_Padrao=("Leituras Médias", "std"),
+    Repeticoes_Totais=("Repetições", "sum"),
+    Blocos_Nao_Recuperados=("Falhas", "sum"),
+    Recuperacao_Integral=("Íntegro", "mean")
+)
+
+resumo_blocos["Recuperacao_Integral"] *= 100
+
+display(resumo_blocos.round(2))
+
+armazenamento = []
+
+for nome_teste, blocos in blocos_arquivos.items():
+
+    tamanho = len(arquivos_teste[nome_teste])
+
+    metadados = len(blocos) * 32 + 9
+
+    armazenamento.append({
+        "Arquivo": nome_teste,
+        "Dados (bytes)": tamanho,
+        "Metadados (bytes)": metadados,
+        "Total (bytes)": tamanho + metadados,
+        "Aumento (%)": metadados / tamanho * 100,
+        "Densidade (bits/base)": (
+            tamanho * 8 / ((tamanho + metadados) * 4)
+        )
+    })
+
+df_armazenamento = pd.DataFrame(armazenamento)
+
+display(df_armazenamento.round(2))
+
+pacotes_metadados = {}
+
+for nome_teste, blocos in blocos_arquivos.items():
+
+    melhor = melhores_custo[
+        melhores_custo["Arquivo"] == nome_teste
+    ].iloc[0]
+
+    estrategia = int(melhor["Estratégia"])
+    tamanho = len(arquivos_teste[nome_teste])
+
+    cabecalho = (
+        estrategia.to_bytes(1, "big")
+        + tamanho.to_bytes(8, "big")
+    )
+
+    hashes_binarios = b"".join(
+        bytes.fromhex(hashes.loc[(nome_teste, i)])
+        for i in range(len(blocos))
+    )
+
+    corpo = cabecalho + hashes_binarios
+
+    pacote = corpo + hashlib.sha256(corpo).digest()
+
+    pacotes_metadados[nome_teste] = pacote
+
+    print(nome_teste, "- Metadados:", len(pacote), "bytes")
+
+def recuperar_metadados(pacote, semente, max_tentativas=3):
+
+    custo_total = 0
+    sementes = np.random.SeedSequence(semente).spawn(max_tentativas)
+
+    for tentativa, nova_semente in enumerate(sementes, start=1):
+
+        dados_lidos, custo = ler_bloco(
+            pacote, mapas[0], nova_semente
+        )
+
+        custo_total += custo
+
+        if dados_lidos is None or len(dados_lidos) < 41:
+            continue
+
+        corpo = dados_lidos[:-32]
+        hash_lido = dados_lidos[-32:]
+
+        if hashlib.sha256(corpo).digest() != hash_lido:
+            continue
+
+        estrategia = corpo[0]
+        tamanho = int.from_bytes(corpo[1:9], "big")
+
+        quantidade_blocos = (
+            tamanho + tamanho_bloco - 1
+        ) // tamanho_bloco
+
+        if estrategia >= len(mapas):
+            continue
+
+        if len(corpo) != 9 + quantidade_blocos * 32:
+            continue
+
+        hashes_recuperados = [
+            corpo[9+i*32:9+(i+1)*32].hex()
+            for i in range(quantidade_blocos)
+        ]
+
+        return {
+            "Estratégia": estrategia,
+            "Tamanho": tamanho,
+            "Hashes": hashes_recuperados
+        }, custo_total, tentativa
+
+    return None, custo_total, max_tentativas
+
+def recuperar_arquivo_simulado(pacote, blocos, semente):
+
+    meta, custo_meta, tentativas = recuperar_metadados(
+        pacote, [semente, 0]
+    )
+
+    repeticoes = tentativas - 1
+    custo_dados = 0
+
+    if meta is None or len(meta["Hashes"]) != len(blocos):
+        return None, custo_meta, custo_dados, repeticoes
+
+    mapa = mapas[meta["Estratégia"]]
+
+    partes = []
+
+    for indice, bloco in enumerate(blocos):
+
+        dados_lidos, custo, tentativas = recuperar_bloco(
+            bloco, mapa, meta["Hashes"][indice],
+            [semente, indice + 1]
+        )
+
+        custo_dados += custo
+        repeticoes += tentativas - 1
+
+        if dados_lidos is None:
+            return None, custo_meta, custo_dados, repeticoes
+
+        partes.append(dados_lidos)
+
+    arquivo_recuperado = b"".join(partes)
+
+    if len(arquivo_recuperado) != meta["Tamanho"]:
+        return None, custo_meta, custo_dados, repeticoes
+
+    return arquivo_recuperado, custo_meta, custo_dados, repeticoes
+
+resultados_completos = []
+
+pasta_final = Path("recuperados_completos")
+pasta_final.mkdir(exist_ok=True)
+
+for i, (nome_teste, blocos) in enumerate(blocos_arquivos.items()):
+
+    pacote = pacotes_metadados[nome_teste]
+    original = arquivos_teste[nome_teste]
+
+    recuperado, custo_meta, custo_dados, repeticoes = (
+        recuperar_arquivo_simulado(pacote, blocos, 7000 + i)
+    )
+
+    integro = recuperado == original
+
+    if integro:
+        (pasta_final / Path(nome_teste).name).write_bytes(recuperado)
+
+    custo_total = custo_meta + custo_dados
+
+    resultados_completos.append({
+        "Arquivo": nome_teste,
+        "Leituras Metadados": custo_meta,
+        "Leituras Dados": custo_dados,
+        "Leituras Totais": custo_total,
+        "Repetições": repeticoes,
+        "Densidade (bits/base)": (
+            len(original) * 8 / ((len(original) + len(pacote)) * 4)
+        ),
+        "Íntegro": integro
+    })
+
+df_sistema_completo = pd.DataFrame(resultados_completos)
+
+display(df_sistema_completo.round(2))
+
+def codificar_dna(dados, mapa):
+
+    bits = np.unpackbits(np.frombuffer(dados, dtype=np.uint8))
+    pares = bits.reshape(-1, 2)
+    simbolos = pares[:, 0] * 2 + pares[:, 1]
+
+    bases_codificadas = np.array([
+        mapa[f"{j:02b}"] for j in range(4)
+    ])
+
+    return "".join(bases_codificadas[simbolos])
+
+
+pasta_dna = Path("dna_armazenado")
+pasta_dna.mkdir(exist_ok=True)
+
+for nome_teste, blocos in blocos_arquivos.items():
+
+    melhor = melhores_custo[
+        melhores_custo["Arquivo"] == nome_teste
+    ].iloc[0]
+
+    mapa = mapas[int(melhor["Estratégia"])]
+
+    sequencias = [
+        codificar_dna(pacotes_metadados[nome_teste], mapas[0])
+    ]
+
+    for bloco in blocos:
+        sequencias.append(codificar_dna(bloco, mapa))
+
+    caminho = pasta_dna / (Path(nome_teste).name + ".dna")
+
+    caminho.write_text("\n".join(sequencias), encoding="ascii")
+
+    print(caminho, "-", sum(map(len, sequencias)), "nucleotídeos")
+
+def ler_dna(dna, mapa, semente):
+
+    correntes_reais = np.fromiter(
+        (corrente_media[base] for base in dna),
+        dtype=float
+    )
+
+    identificados, leituras_usadas = leitura_adaptativa(
+        correntes_reais, semente
+    )
+
+    custo = leituras_usadas.sum()
+
+    if np.any(identificados == -1):
+        return None, custo
+
+    indices = np.array([
+        bases.index(mapa[f"{j:02b}"])
+        for j in range(4)
+    ])
+
+    recuperados = np.argsort(indices)[identificados]
+
+    pares_lidos = np.column_stack((
+        recuperados // 2,
+        recuperados % 2
+    ))
+
+    dados_lidos = np.packbits(pares_lidos.flatten()).tobytes()
+
+    return dados_lidos, custo
+
+def interpretar_metadados(dados_lidos):
+
+    if dados_lidos is None or len(dados_lidos) < 41:
+        return None
+
+    corpo = dados_lidos[:-32]
+    hash_lido = dados_lidos[-32:]
+
+    if hashlib.sha256(corpo).digest() != hash_lido:
+        return None
+
+    estrategia = corpo[0]
+    tamanho = int.from_bytes(corpo[1:9], "big")
+
+    quantidade_blocos = (
+        tamanho + tamanho_bloco - 1
+    ) // tamanho_bloco
+
+    if estrategia >= len(mapas):
+        return None
+
+    if len(corpo) != 9 + quantidade_blocos * 32:
+        return None
+
+    return {
+        "Estratégia": estrategia,
+        "Tamanho": tamanho,
+        "Hashes": [
+            corpo[9+i*32:9+(i+1)*32].hex()
+            for i in range(quantidade_blocos)
+        ]
+    }
+
+def ler_dna_verificado(dna, mapa, semente, verificar,
+                       max_tentativas=3):
+
+    custo_total = 0
+    sementes = np.random.SeedSequence(semente).spawn(max_tentativas)
+
+    for tentativa, nova_semente in enumerate(sementes, start=1):
+
+        dados, custo = ler_dna(dna, mapa, nova_semente)
+        custo_total += custo
+
+        if dados is not None and verificar(dados):
+            return dados, custo_total, tentativa
+
+    return None, custo_total, max_tentativas
+
+def recuperar_dna(caminho, semente):
+
+    sequencias = Path(caminho).read_text(encoding="ascii").splitlines()
+
+    dados_meta, custo_meta, tentativas = ler_dna_verificado(
+        sequencias[0], mapas[0], [semente, 0],
+        lambda dados: interpretar_metadados(dados) is not None
+    )
+
+    meta = interpretar_metadados(dados_meta)
+
+    if meta is None:
+        return None
+
+    blocos = sequencias[1:]
+
+    if len(blocos) != len(meta["Hashes"]):
+        return None
+
+    mapa = mapas[meta["Estratégia"]]
+
+    partes = []
+    custo_total = custo_meta
+
+    for indice, dna in enumerate(blocos):
+
+        hash_esperado = meta["Hashes"][indice]
+
+        dados, custo, tentativas = ler_dna_verificado(
+            dna, mapa, [semente, indice + 1],
+            lambda dados: hashlib.sha256(dados).hexdigest() == hash_esperado
+        )
+
+        custo_total += custo
+
+        if dados is None:
+            return None
+
+        partes.append(dados)
+
+    arquivo_recuperado = b"".join(partes)
+
+    if len(arquivo_recuperado) != meta["Tamanho"]:
+        return None
+
+    return arquivo_recuperado, custo_total
+
+pasta_saida = Path("recuperacao_independente")
+pasta_saida.mkdir(exist_ok=True)
+
+resultados_independentes = []
+
+for i, caminho in enumerate(sorted(pasta_dna.glob("*.dna"))):
+
+    resultado = recuperar_dna(caminho, 8000 + i)
+
+    nome_original = caminho.name[:-4]
+
+    if resultado is not None:
+
+        dados_recuperados, custo = resultado
+
+        (pasta_saida / nome_original).write_bytes(dados_recuperados)
+
+        integro = dados_recuperados == arquivos_teste[nome_original]
+
+    else:
+        custo = None
+        integro = False
+
+    resultados_independentes.append({
+        "Arquivo": nome_original,
+        "Leituras Totais": custo,
+        "Íntegro": integro
+    })
+
+df_independente = pd.DataFrame(resultados_independentes)
+
+display(df_independente)
